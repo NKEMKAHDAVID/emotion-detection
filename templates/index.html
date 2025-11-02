@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Emotion Detection</title>
+    <style>
+      :root{--bg1:#6a11cb;--bg2:#2575fc;--card:#ffffff;--muted:#6b7280}
+      html,body{height:100%;margin:0;font-family:Inter,Segoe UI,Roboto,Arial,sans-serif;background:linear-gradient(135deg,var(--bg1),var(--bg2));color:#111}
+      .container{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:32px}
+      .card{background:var(--card);border-radius:16px;box-shadow:0 10px 30px rgba(2,6,23,0.2);width:100%;max-width:920px;padding:24px;display:grid;grid-template-columns:1fr 380px;gap:20px}
+      .title{font-size:20px;font-weight:600;margin-bottom:8px}
+      .desc{color:var(--muted);margin-bottom:16px}
+      .dropzone{border:2px dashed #e6e7ee;border-radius:12px;padding:28px;display:flex;flex-direction:column;align-items:center;justify-content:center;transition:all .2s}
+      .dropzone.hover{background:linear-gradient(90deg,rgba(37,117,252,0.06),rgba(106,17,203,0.04));transform:translateY(-4px)}
+      .drop-icon{font-size:42px;margin-bottom:10px;opacity:.9}
+      .btn{background:linear-gradient(90deg,var(--bg1),var(--bg2));color:#fff;padding:10px 16px;border-radius:10px;border:0;cursor:pointer;font-weight:600}
+      .preview{display:flex;flex-direction:column;align-items:center}
+      .preview img{max-width:320px;border-radius:8px;box-shadow:0 8px 20px rgba(0,0,0,.12)}
+      .label-large{font-size:28px;font-weight:700;margin-top:12px}
+      .confidence{color:var(--muted);margin-bottom:8px}
+      .bars{width:100%;margin-top:12px}
+      .bar-row{display:flex;align-items:center;margin-bottom:10px}
+      .bar-label{width:80px;font-weight:600}
+      .bar-inner{flex:1;height:14px;background:#f1f5f9;border-radius:8px;overflow:hidden;margin-left:8px}
+      .bar-fill{height:100%;background:linear-gradient(90deg,#ffd166,#ef476f);transition:width .6s ease}
+      .spinner{border:4px solid #f3f3f3;border-top:4px solid var(--bg1);border-radius:50%;width:36px;height:36px;animation:spin 1s linear infinite}
+      @keyframes spin{to{transform:rotate(360deg)}}
+      @media(max-width:900px){.card{grid-template-columns:1fr;max-width:560px}}
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <div class="card">
+        <div>
+          <div class="title">Emotion Detection from Face</div>
+          <div class="desc">Upload a photo with a visible face. The app will detect the face and return emotion with confidence scores.</div>
+
+          <div id="drop" class="dropzone">
+            <div class="drop-icon">📷</div>
+            <div style="font-weight:600">Drag & drop an image here</div>
+            <div style="color:var(--muted);margin-top:6px">or <input id="fileInput" type="file" accept="image/*" style="display:inline-block;margin-left:6px"/></div>
+            <div style="margin-top:10px;color:var(--muted);font-size:13px">Supported: png, jpg, jpeg, bmp &nbsp;•&nbsp; Max 16MB</div>
+          </div>
+
+          <div style="margin-top:12px;display:flex;gap:8px">
+            <button id="analyzeBtn" class="btn">Analyze Emotion</button>
+            <button id="clearBtn" style="background:#f3f4f6;border-radius:10px;padding:10px 12px;border:0;cursor:pointer">Clear</button>
+            <div id="status" style="margin-left:auto;display:flex;align-items:center;gap:8px;color:var(--muted)"></div>
+          </div>
+        </div>
+
+        <div class="preview">
+          <div id="imageWrap" style="width:100%;display:flex;align-items:center;justify-content:center;min-height:220px;border-radius:8px;border:1px dashed #eef2ff;background:#fff">
+            <div style="text-align:center;color:var(--muted)">No image selected</div>
+          </div>
+          <div id="resultArea" style="width:100%;padding-top:10px;display:none">
+            <div class="label-large" id="mainLabel">—</div>
+            <div class="confidence" id="mainConfidence">—</div>
+            <div class="bars" id="bars"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      const drop = document.getElementById('drop');
+      const fileInput = document.getElementById('fileInput');
+      const analyzeBtn = document.getElementById('analyzeBtn');
+      const clearBtn = document.getElementById('clearBtn');
+      const imageWrap = document.getElementById('imageWrap');
+      const status = document.getElementById('status');
+      const resultArea = document.getElementById('resultArea');
+      const mainLabel = document.getElementById('mainLabel');
+      const mainConfidence = document.getElementById('mainConfidence');
+      const bars = document.getElementById('bars');
+
+      let selectedFile = null;
+
+      ;['dragenter','dragover'].forEach(evt=>{
+        drop.addEventListener(evt,e=>{e.preventDefault();drop.classList.add('hover')});
+      })
+      ;['dragleave','drop'].forEach(evt=>{
+        drop.addEventListener(evt,e=>{e.preventDefault();drop.classList.remove('hover')});
+      })
+
+      drop.addEventListener('drop', e=>{
+        const f = e.dataTransfer.files[0];
+        handleFile(f);
+      })
+
+      fileInput.addEventListener('change', e=>{
+        handleFile(e.target.files[0]);
+      })
+
+      clearBtn.addEventListener('click', ()=>{
+        selectedFile = null; imageWrap.innerHTML = '<div style="text-align:center;color:var(--muted)">No image selected</div>';
+        resultArea.style.display='none'; status.innerHTML='';
+      })
+
+      analyzeBtn.addEventListener('click', async ()=>{
+        if(!selectedFile){ alert('Please select an image first'); return }
+        status.innerHTML = '<div class="spinner"></div>';
+        analyzeBtn.disabled = true;
+        try{
+          const fd = new FormData(); fd.append('image', selectedFile);
+          const res = await fetch('/predict', { method:'POST', body: fd });
+          const data = await res.json();
+          if(!res.ok){ throw new Error(data.error || 'Server error') }
+          renderResult(data);
+        }catch(err){
+          alert('Error: '+err.message);
+        }finally{
+          status.innerHTML = '';
+          analyzeBtn.disabled = false;
+        }
+      })
+
+      function handleFile(f){
+        if(!f) return;
+        if(!f.type.startsWith('image/')){ alert('Only image files allowed'); return }
+        selectedFile = f;
+        const reader = new FileReader();
+        reader.onload = ()=>{
+          imageWrap.innerHTML = `<img src="${reader.result}" alt="preview">`;
+          resultArea.style.display='none';
+        };
+        reader.readAsDataURL(f);
+      }
+
+      function renderResult(data){
+        // show face preview if provided
+        if(data.face_preview_base64){
+          imageWrap.innerHTML = `<img src="${data.face_preview_base64}" alt="face preview">`;
+        }
+        mainLabel.textContent = data.predicted_label + ' ';
+        mainConfidence.textContent = 'Confidence: ' + Math.round(data.confidence*100) + '%';
+        // build bars
+        bars.innerHTML = '';
+        const all = data.all_probabilities;
+        const items = Object.keys(all).map(k=>({k:v=k,v:all[k]})).sort((a,b)=>b.v-a.v);
+        // keep original label order for consistent colors
+        const labelOrder = {{ labels|tojson }};
+        for(const l of labelOrder){
+          const val = all[l]||0;
+          const row = document.createElement('div'); row.className = 'bar-row';
+          const lab = document.createElement('div'); lab.className='bar-label'; lab.textContent = l;
+          const inner = document.createElement('div'); inner.className='bar-inner';
+          const fill = document.createElement('div'); fill.className='bar-fill'; fill.style.width = Math.round(val*100) + '%';
+          inner.appendChild(fill); row.appendChild(lab); row.appendChild(inner); bars.appendChild(row);
+        }
+        resultArea.style.display = 'block';
+      }
+    </script>
+  </body>
+</html>
