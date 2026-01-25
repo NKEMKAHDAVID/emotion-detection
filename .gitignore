@@ -1,0 +1,40 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+ENV/
+.venv
+
+# Virtual Environment
+.env
+.venv/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Model files (if training locally, don't deploy)
+*.pkl
+*.joblib
+*.h5
+*.model
+*.pth
+
+# Data files
+data/
+*.csv
+*.json
+
+# Cache
+.cache/
+*.cache
